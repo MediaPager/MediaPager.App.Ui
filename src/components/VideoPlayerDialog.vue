@@ -26,6 +26,8 @@ const {
   hasPrevious,
   videoEl,
   subtitles,
+  audioTracks,
+  activeAudioTrack,
   subsLoading,
   subtitlePanelOpen,
   subtitleQuery,
@@ -42,6 +44,7 @@ const {
   toggleSubtitles,
   clearSubtitle,
   selectSubtitle,
+  selectAudioTrack,
   togglePlayerMinimized,
   resizePlayer,
   togglePlayback,
@@ -63,8 +66,6 @@ const canAirPlayPlayback = computed(() => {
   return Boolean(video && typeof video.webkitShowPlaybackTargetPicker === 'function')
 })
 const canRemotePlayback = computed(() => typeof videoEl.value?.remote?.prompt === 'function')
-// Keep the implementation available while receiver/device behavior is validated.
-const showCastButton = false
 const castSdkReady = ref(false)
 const isCasting = ref(false)
 const playbackRateOptions = [0.5, 0.75, 1, 1.25, 1.5, 2].map(value => ({ label: `${value}×`, value }))
@@ -234,9 +235,9 @@ watch(playerOpen, (open) => {
         movePlayerVideo(playerMinimized.value)
       })
     })
-    if (showCastButton && !isTouchDevice && !canAirPlayPlayback.value) {
+    if (!canAirPlayPlayback.value) {
       void prepareGoogleCastSdk(window).catch(error => {
-        console.warn('Google Cast SDK failed to load.', error)
+        console.warn('Cast service failed to initialize.', error)
       })
     }
   }
@@ -278,12 +279,6 @@ function restoreMiniPlayer() {
 function pauseAndMinimizePlayer() {
   if (!playerPaused.value) togglePlayback()
   if (!playerMinimized.value) togglePlayerMinimized()
-}
-
-function showAirPlayPicker() {
-  const video = videoEl.value
-  if (typeof video?.webkitShowPlaybackTargetPicker === 'function')
-    video.webkitShowPlaybackTargetPicker()
 }
 
 async function popOutPlayer() {
@@ -358,11 +353,11 @@ async function popOutPlayer() {
   togglePlayerMinimized()
   nextTick(resizePlayer)
   popup.focus()
-  if (showCastButton && !canAirPlayPlayback.value) {
+  if (!canAirPlayPlayback.value) {
     void prepareGoogleCastSdk(popup).catch(error => {
-      console.warn('Google Cast SDK failed to load.', error)
+      console.warn('Cast service failed to initialize.', error)
       if (playerPopoutWindow === popup && !canRemotePlayback.value)
-        Notify.create({ type: 'warning', message: 'Google Cast could not initialize in this browser.' })
+        Notify.create({ type: 'warning', message: 'Casting could not initialize in this browser.' })
     })
   }
 }
@@ -382,8 +377,8 @@ function restorePlayerFromPopout() {
   if (playerMinimized.value) togglePlayerMinimized()
   closePlayerPopoutWindow(popup)
   bindFullscreenDocument(document)
-  if (showCastButton && !isTouchDevice && !canAirPlayPlayback.value)
-    void prepareGoogleCastSdk(window).catch(error => console.warn('Google Cast SDK failed to load.', error))
+  if (!canAirPlayPlayback.value)
+    void prepareGoogleCastSdk(window).catch(error => console.warn('Cast service failed to initialize.', error))
   nextTick(resizePlayer)
 }
 
@@ -444,7 +439,7 @@ function prepareGoogleCastSdk(targetWindow) {
 
   castSdkLoadPromise = new Promise((resolve, reject) => {
     let settled = false
-    const timeoutId = targetWindow.setTimeout(() => finish(new Error('Timed out loading Google Cast.')), 20000)
+    const timeoutId = targetWindow.setTimeout(() => finish(new Error('Timed out loading the Cast service.')), 20000)
     const finish = error => {
       if (settled) return
       settled = true
@@ -473,7 +468,7 @@ function prepareGoogleCastSdk(targetWindow) {
     targetWindow.__onGCastApiAvailable = available => {
       try { previousCallback?.(available) } catch { /* do not break the Cast SDK callback */ }
       if (!available || !targetWindow.cast?.framework || !targetWindow.chrome?.cast) {
-        finish(new Error('Google Cast is not available in this browser.'))
+        finish(new Error('Casting is not available in this browser.'))
         return
       }
       finish()
@@ -482,7 +477,7 @@ function prepareGoogleCastSdk(targetWindow) {
     const script = targetWindow.document.createElement('script')
     script.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1'
     script.async = true
-    script.onerror = () => finish(new Error('Could not download the Google Cast SDK.'))
+    script.onerror = () => finish(new Error('Could not load the Cast service.'))
     targetWindow.document.head.appendChild(script)
   })
   return castSdkLoadPromise
@@ -516,7 +511,7 @@ async function castPlayback() {
     } catch (error) {
       const castApi = window.chrome?.cast
       if (error?.name === 'AbortError' || error?.code === castApi?.ErrorCode?.CANCEL) return
-      // Fall through to Google Cast Sender for receivers that the browser's
+      // Fall through to the Cast sender SDK for receivers that the browser's
       // generic Remote Playback API cannot use with this MSE-backed stream.
     }
   }
@@ -524,7 +519,7 @@ async function castPlayback() {
   const castWindow = playerPopoutWindow ?? window
   const castApi = castWindow.chrome?.cast
   if (!castSdkReady.value || !castWindow.cast?.framework || !castApi) {
-    Notify.create({ type: 'warning', message: 'Google Cast is still initializing. Try again in a moment.' })
+    Notify.create({ type: 'warning', message: 'Casting is still initializing. Try again in a moment.' })
     return
   }
 
@@ -566,7 +561,7 @@ async function castPlayback() {
       try { await castSession.endSession(true) } catch { /* Cast may already be disconnected */ }
       castSession = null
     }
-    console.warn('Google Cast playback failed.', error)
+    console.warn('Casting playback failed.', error)
     const reason = error?.message ?? error?.description ?? 'No Cast receiver was found.'
     const hint = error?.code === castApi?.ErrorCode?.RECEIVER_UNAVAILABLE
       ? ' Check Chrome local network access and confirm the TV is on the same network.'
@@ -743,23 +738,13 @@ function formatTime(seconds) {
           </div>
           <q-space />
           <q-btn
-            v-if="canAirPlayPlayback && !showCastButton && !isCasting"
-            dense
-            flat
-            round
-            icon="airplay"
-            aria-label="AirPlay"
-            title="AirPlay"
-            @click="showAirPlayPicker"
-          />
-          <q-btn
-            v-if="showCastButton && !isTouchDevice && !isMusic && (castSdkReady || canAirPlayPlayback || canRemotePlayback)"
+            v-if="!isMusic && (castSdkReady || canAirPlayPlayback || canRemotePlayback || isCasting)"
             dense
             flat
             round
             :icon="isCasting ? 'cast_connected' : (canAirPlayPlayback ? 'airplay' : 'cast')"
-            :aria-label="isCasting ? 'Disconnect from TV' : 'Cast, AirPlay, or Miracast'"
-            :title="isCasting ? 'Disconnect from TV' : 'Cast, AirPlay, or Miracast'"
+            :aria-label="isCasting ? 'Disconnect from display' : 'Cast or AirPlay'"
+            :title="isCasting ? 'Disconnect from display' : 'Cast or AirPlay'"
             @click="castPlayback"
           />
           <q-btn
@@ -791,6 +776,8 @@ function formatTime(seconds) {
               class="video-js vjs-big-play-centered"
               :poster="currentMovie?.posterUrl ?? currentMovie?.artworkUrl ?? undefined"
               :crossorigin="currentMovie?.directPlayback ? undefined : 'anonymous'"
+              playsinline
+              webkit-playsinline
             ></video>
 
             <div v-if="isMusic" class="music-artwork-panel">
@@ -829,8 +816,8 @@ function formatTime(seconds) {
               color="white"
               class="subtitle-toggle"
               :aria-expanded="subtitlePanelOpen"
-              aria-label="Subtitle settings"
-              title="Subtitle settings"
+              aria-label="Subtitle and audio settings"
+              title="Subtitle and audio settings"
               @click="subtitlePanelOpen = !subtitlePanelOpen"
             />
 
@@ -844,6 +831,7 @@ function formatTime(seconds) {
                 indicator-color="primary"
               >
                 <q-tab name="list" label="Subtitles" />
+                <q-tab v-if="audioTracks.length" name="audio" label="Audio" />
                 <q-tab name="style" label="Style" />
               </q-tabs>
 
@@ -908,6 +896,23 @@ function formatTime(seconds) {
                   </div>
                 </q-tab-panel>
 
+                <q-tab-panel v-if="audioTracks.length" name="audio" class="column q-pa-none">
+                  <q-select
+                    v-model="activeAudioTrack"
+                    :options="audioTracks"
+                    dark
+                    dense
+                    outlined
+                    emit-value
+                    map-options
+                    label="Audio track"
+                    @update:model-value="selectAudioTrack"
+                  />
+                  <div class="text-caption text-grey-6 q-mt-sm">
+                    Choose an audio language or alternate mix when the stream provides one.
+                  </div>
+                </q-tab-panel>
+
                 <q-tab-panel name="style" class="column q-pa-none">
                   <q-scroll-area class="col"><SubtitleStyleControls class="subtitle-style-container" /></q-scroll-area>
                 </q-tab-panel>
@@ -963,16 +968,16 @@ function formatTime(seconds) {
                   @click="restorePlayerFromPopout"
                 />
                 <q-btn
-                  v-if="showCastButton && (isCasting || (playerPoppedOut && (castSdkReady || canAirPlayPlayback || canRemotePlayback)))"
+                  v-if="isCasting || (playerPoppedOut && (castSdkReady || canAirPlayPlayback || canRemotePlayback))"
                   flat
                   round
                   dense
                   :icon="isCasting ? 'cast_connected' : 'cast'"
-                  :aria-label="isCasting ? 'Disconnect from TV' : 'Cast, AirPlay, or Miracast'"
-                  :title="isCasting ? 'Disconnect from TV' : 'Cast, AirPlay, or Miracast'"
+                  :aria-label="isCasting ? 'Disconnect from display' : 'Cast or AirPlay'"
+                  :title="isCasting ? 'Disconnect from display' : 'Cast or AirPlay'"
                   @click="castPlayback"
                 />
-                <q-btn v-if="!isMusic" flat round dense icon="fullscreen" aria-label="Enter fullscreen" title="Enter fullscreen" @click="toggleFullscreen" />
+                <q-btn v-if="!isMusic && !isTouchDevice" flat round dense icon="fullscreen" aria-label="Enter fullscreen" title="Enter fullscreen" @click="toggleFullscreen" />
               </div>
             </div>
           </div>

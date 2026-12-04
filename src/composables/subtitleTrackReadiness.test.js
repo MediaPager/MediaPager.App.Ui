@@ -22,7 +22,7 @@ test('waits for the track load event before continuing', async () => {
   assert.equal(await ready, true)
 })
 
-test('a track error releases the native-player wait', async () => {
+test('a track error releases the subtitle-load wait', async () => {
   const track = new FakeTrack()
   const ready = waitForSubtitleTrackLoad(track, 100)
   track.readyState = 3
@@ -31,7 +31,7 @@ test('a track error releases the native-player wait', async () => {
   assert.equal(await ready, false)
 })
 
-test('a stalled track releases the native-player wait after the timeout', async () => {
+test('a stalled track releases the subtitle-load wait after the timeout', async () => {
   const track = new FakeTrack()
 
   assert.equal(await waitForSubtitleTrackLoad(track, 5), false)

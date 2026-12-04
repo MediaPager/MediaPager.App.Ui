@@ -21,6 +21,17 @@
   background: rgba(14, 21, 37, 0.85);
 }
 
+.player-shell--mobile-fullscreen .subtitle-panel {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  max-height: min(72dvh, 640px);
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  border-radius: 16px 16px 0 0;
+}
+
 .panel-title {
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.75rem;

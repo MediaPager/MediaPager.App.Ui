@@ -12,6 +12,7 @@ import { useMediaDetails } from './useMediaDetails'
 import { formatPluginError } from './pluginErrors'
 import { subtitleFileErrorMessage } from './subtitleErrors'
 import { waitForSubtitleTrackLoad } from './subtitleTrackReadiness'
+import { getAudioTrackOptions, getEnabledAudioTrackIndex } from './audioTrackOptions'
 import { usePlaylist } from './usePlaylist'
 import { useUserSettings } from './useUserSettings'
 
@@ -34,7 +35,6 @@ const playbackVolume = ref(1)
 const playbackMuted = ref(false)
 const playbackRate = ref(1)
 let player = null
-let nativeFullscreenVideo = null
 let volumeAudioContext = null
 let volumeSourceNode = null
 let volumeGainNode = null
@@ -43,9 +43,6 @@ let proxyUpgradePending = false
 let retryCurrentPlayback = null
 let playbackGeneration = 0
 let playerSourceReady = false
-let pendingNativeFullscreenVideo = null
-let pendingNativeFullscreenReady = null
-let pendingNativeFullscreenError = null
 let fullscreenOwnerDocument = null
 
 // Set by the TV detail sheet while an episode plays: called when the video ends so
@@ -64,7 +61,12 @@ const activeSub = ref(null)
 const subtitleError = ref('')
 const subtitlesVisible = ref(true)
 const subtitlePanelTab = ref('list')
+const audioTracks = ref([])
+const activeAudioTrack = ref(null)
 let subtitleObjectUrl = null
+let audioTrackList = null
+let audioTrackListHandler = null
+let audioTrackListEvents = []
 
 const subtitleStyleDefaults = {
   size: 1,
@@ -210,6 +212,57 @@ export function usePlayback() {
     subtitleTitleSearchActive.value = false
     playerSourceReady = false
     mobileSubtitleReady.value = !isTouchDevice || String(kind ?? 'movie').toLowerCase() === 'music'
+  }
+
+  function currentAudioTrackList() {
+    return player?.audioTracks?.() ?? videoEl.value?.audioTracks ?? null
+  }
+
+  function refreshAudioTracks() {
+    const options = getAudioTrackOptions(currentAudioTrackList())
+    audioTracks.value = options
+    const enabledIndex = getEnabledAudioTrackIndex(options)
+    if (enabledIndex !== null || !options.some(track => track.value === activeAudioTrack.value))
+      activeAudioTrack.value = enabledIndex
+  }
+
+  function unbindAudioTrackListEvents() {
+    if (!audioTrackList || !audioTrackListHandler) return
+    for (const eventName of audioTrackListEvents) {
+      if (typeof audioTrackList.removeEventListener === 'function')
+        audioTrackList.removeEventListener(eventName, audioTrackListHandler)
+      else
+        audioTrackList.off?.(eventName, audioTrackListHandler)
+    }
+    audioTrackList = null
+    audioTrackListHandler = null
+    audioTrackListEvents = []
+  }
+
+  function bindAudioTrackListEvents() {
+    unbindAudioTrackListEvents()
+    const list = currentAudioTrackList()
+    if (!list) return
+    audioTrackList = list
+    audioTrackListHandler = refreshAudioTracks
+    audioTrackListEvents = ['addtrack', 'removetrack', 'change']
+    for (const eventName of audioTrackListEvents) {
+      if (typeof list.addEventListener === 'function')
+        list.addEventListener(eventName, audioTrackListHandler)
+      else
+        list.on?.(eventName, audioTrackListHandler)
+    }
+    refreshAudioTracks()
+  }
+
+  function selectAudioTrack(value) {
+    const list = currentAudioTrackList()
+    const index = Number(value)
+    if (!list || !Number.isInteger(index) || index < 0 || index >= list.length) return
+    for (let trackIndex = 0; trackIndex < list.length; trackIndex++)
+      list[trackIndex].enabled = trackIndex === index
+    activeAudioTrack.value = index
+    refreshAudioTracks()
   }
 
   async function onPlay(movie, { preserveQueue = false } = {}) {
@@ -477,8 +530,13 @@ export function usePlayback() {
     player = videojs(videoEl.value, {
       controls: false,
       fill: true,
+      playsinline: true,
       html5: { vhs: { overrideNative: !useNativeHls } },
     })
+    player.on('loadstart', refreshAudioTracks)
+    player.on('loadedmetadata', refreshAudioTracks)
+    player.on('durationchange', refreshAudioTracks)
+    bindAudioTrackListEvents()
     player.on('ended', () => {
       if (playlist.hasNext.value) void playQueueItem(playlist.currentIndex.value + 1)
       else if (currentMovie.value?.isEpisode) {
@@ -517,13 +575,6 @@ export function usePlayback() {
     })
     player.on('timeupdate', updatePlaybackMetrics)
     player.on('durationchange', updatePlaybackMetrics)
-    nativeFullscreenVideo = videoEl.value
-    nativeFullscreenVideo?.addEventListener('webkitbeginfullscreen', syncNativePlaybackState)
-    nativeFullscreenVideo?.addEventListener('webkitendfullscreen', handleNativeFullscreenEnd)
-    nativeFullscreenVideo?.addEventListener('seeked', syncNativePlaybackState)
-    nativeFullscreenVideo?.addEventListener('timeupdate', syncNativePlaybackState)
-    nativeFullscreenVideo?.addEventListener('play', syncNativePlaybackState)
-    nativeFullscreenVideo?.addEventListener('pause', syncNativePlaybackState)
     window.removeEventListener('keydown', onPlayerKeydown)
     window.addEventListener('keydown', onPlayerKeydown)
     // Autoplay: the click that opened the player counts as a user gesture, so try
@@ -549,29 +600,6 @@ export function usePlayback() {
     const duration = player.duration()
     playbackCurrentTime.value = Number.isFinite(current) ? current : 0
     playbackDuration.value = Number.isFinite(duration) ? duration : 0
-  }
-
-  function syncNativePlaybackState() {
-    if (!player) return
-    playerPaused.value = player.paused()
-    updatePlaybackMetrics()
-    const tracks = player.remoteTextTracks()
-    let isSubtitleShowing = false
-    for (let index = 0; index < tracks.length; index++) {
-      if (tracks[index].mode === 'showing') {
-        isSubtitleShowing = true
-        break
-      }
-    }
-    subtitlesVisible.value = isSubtitleShowing
-  }
-
-  function handleNativeFullscreenEnd() {
-    syncNativePlaybackState()
-    if (!isTouchDevice || !playerOpen.value || isMusicPlayback()) return
-    player?.pause()
-    playerPaused.value = true
-    if (!playerMinimized.value) togglePlayerMinimized()
   }
 
   function isMusicPlayback() {
@@ -719,25 +747,14 @@ export function usePlayback() {
     fullscreenOwnerDocument = targetDocument
   }
 
-  async function toggleFullscreen({ forceEnter = false } = {}) {
+  async function toggleFullscreen() {
     if (!player) return
     const video = videoEl.value
-
-    // Native video fullscreen is available only on a subset of mobile browsers. It can
-    // display the selected text track, but it cannot contain the app's Vue controls.
-    if (isTouchDevice && typeof video?.webkitEnterFullscreen === 'function') {
-      if (!forceEnter && video.webkitDisplayingFullscreen && video.webkitExitFullscreen) {
-        video.webkitExitFullscreen()
-        return
-      }
-      if (!video.webkitDisplayingFullscreen) video.webkitEnterFullscreen()
-      return
-    }
 
     const target = fullscreenTarget(video)
     if (!target) return
     if (target.classList.contains('player-native-fullscreen')) {
-      if (!forceEnter) window.MediaPagerApp?.postMessage('exitFullscreen')
+      window.MediaPagerApp?.postMessage('exitFullscreen')
       return
     }
 
@@ -749,11 +766,10 @@ export function usePlayback() {
 
     try {
       attachFullscreenListeners(targetDocument)
-      if (!forceEnter && activeElement === target) {
+      if (activeElement === target) {
         if (typeof exitFullscreen === 'function') await exitFullscreen.call(targetDocument)
         return
       }
-      if (forceEnter && activeElement === target) return
 
       const requestFullscreen = target.requestFullscreen ??
         target.webkitRequestFullscreen ??
@@ -773,44 +789,13 @@ export function usePlayback() {
     }
   }
 
-  function clearPendingNativeFullscreen() {
-    if (!pendingNativeFullscreenVideo) return
-    pendingNativeFullscreenVideo.removeEventListener('canplay', pendingNativeFullscreenReady)
-    pendingNativeFullscreenVideo.removeEventListener('playing', pendingNativeFullscreenReady)
-    pendingNativeFullscreenVideo.removeEventListener('error', pendingNativeFullscreenError)
-    pendingNativeFullscreenVideo = null
-    pendingNativeFullscreenReady = null
-    pendingNativeFullscreenError = null
-  }
-
   function enterMobileFullscreenWhenReady({ fromGesture = false } = {}) {
     const video = videoEl.value
     if (!isTouchDevice || !playerOpen.value || isMusicPlayback() || !video) return
     if (!fromGesture && (!playerSourceReady || !mobileSubtitleReady.value)) return
-    clearPendingNativeFullscreen()
-    if (video.webkitDisplayingFullscreen && !fromGesture) return
-    if (fromGesture) {
-      if (player?.paused()) attemptPlay()
-      void toggleFullscreen({ forceEnter: true })
-    }
-    // HLS streams can report metadata before there is a frame to play. Asking
-    // for native fullscreen at that point works for local files but can be too
-    // early for remote streams.
-    if (video.readyState >= 2) {
-      if (!fromGesture) void toggleFullscreen({ forceEnter: true })
-      return
-    }
-
-    pendingNativeFullscreenVideo = video
-    pendingNativeFullscreenReady = () => {
-      clearPendingNativeFullscreen()
-      if (playerOpen.value && isTouchDevice && !isMusicPlayback() && !video.webkitDisplayingFullscreen)
-        void toggleFullscreen({ forceEnter: true })
-    }
-    pendingNativeFullscreenError = clearPendingNativeFullscreen
-    video.addEventListener('canplay', pendingNativeFullscreenReady)
-    video.addEventListener('playing', pendingNativeFullscreenReady)
-    video.addEventListener('error', pendingNativeFullscreenError)
+    if (fromGesture && player?.paused()) attemptPlay()
+    playerMinimized.value = false
+    nextTick(resizePlayer)
   }
 
   function resizePlayer() {
@@ -857,6 +842,8 @@ export function usePlayback() {
     retryCurrentPlayback = null
     subtitles.value = []
     activeSub.value = null
+    audioTracks.value = []
+    activeAudioTrack.value = null
     subtitlePanelOpen.value = false
     subtitleQuery.value = ''
     subtitleError.value = ''
@@ -980,8 +967,9 @@ export function usePlayback() {
   async function loadCurrentSource() {
     if (!player) return
     playerSourceReady = false
-    clearPendingNativeFullscreen()
     removeSubtitleTrackElements()
+    audioTracks.value = []
+    activeAudioTrack.value = null
     player.src({ src: streamUrl.value, type: streamType.value })
     const selectedSubtitle = subtitles.value.find(subtitle => subtitle.fileId === activeSub.value)
     const trackElement = selectedSubtitle ? attachSubtitleTrack(selectedSubtitle) : null
@@ -1035,21 +1023,16 @@ export function usePlayback() {
 
   function destroyPlayer() {
     window.removeEventListener('keydown', onPlayerKeydown)
-    clearPendingNativeFullscreen()
     removeFullscreenListeners()
-    nativeFullscreenVideo?.removeEventListener('webkitbeginfullscreen', syncNativePlaybackState)
-    nativeFullscreenVideo?.removeEventListener('webkitendfullscreen', handleNativeFullscreenEnd)
-    nativeFullscreenVideo?.removeEventListener('seeked', syncNativePlaybackState)
-    nativeFullscreenVideo?.removeEventListener('timeupdate', syncNativePlaybackState)
-    nativeFullscreenVideo?.removeEventListener('play', syncNativePlaybackState)
-    nativeFullscreenVideo?.removeEventListener('pause', syncNativePlaybackState)
-    nativeFullscreenVideo = null
+    unbindAudioTrackListEvents()
     if (playLoadingTimer) { clearTimeout(playLoadingTimer); playLoadingTimer = null }
     playLoading.value = false
     proxyUpgradePending = false
     disposeVolumeAmplifier()
     player?.dispose()
     player = null
+    audioTracks.value = []
+    activeAudioTrack.value = null
     playerSourceReady = false
     retryCurrentPlayback = null
     playerMinimized.value = false
@@ -1080,8 +1063,8 @@ export function usePlayback() {
       }
       const { data } = await api.get('/subtitles', { params })
       subtitles.value = data
-      // iOS native fullscreen cannot show the app's search panel. Attach the best
-      // ordered result first so the native CC menu can use it as soon as playback enters fullscreen.
+      // Select the best ordered result before opening the custom full-screen player,
+      // so captions are ready when the user reaches the playback controls.
       if (autoSelectForMobile && subtitles.value.length > 0)
         await selectSubtitle(subtitles.value[0], { show: false })
     } catch (e) {
@@ -1219,6 +1202,8 @@ export function usePlayback() {
     playingLocal,
     videoEl,
     subtitles,
+    audioTracks,
+    activeAudioTrack,
     subsLoading,
     subtitlePanelOpen,
     subtitleQuery,
@@ -1257,6 +1242,7 @@ export function usePlayback() {
     toggleSubtitles,
     clearSubtitle,
     selectSubtitle,
+    selectAudioTrack,
     resetSubtitleStyle,
     beginPlayLoading,
     endPlayLoading,
