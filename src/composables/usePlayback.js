@@ -212,6 +212,8 @@ export function usePlayback() {
     subtitleTitleSearchActive.value = false
     playerSourceReady = false
     mobileSubtitleReady.value = !isTouchDevice || String(kind ?? 'movie').toLowerCase() === 'music'
+    if (isTouchDevice)
+      playerMinimized.value = String(kind ?? 'movie').toLowerCase() === 'music'
   }
 
   function currentAudioTrackList() {
@@ -298,9 +300,8 @@ export function usePlayback() {
           localItem,
         })
         const movieKind = String(movie.kind ?? 'movie').toLowerCase()
-        playerMinimized.value = movieKind === 'music' || isTouchDevice
+        playerMinimized.value = movieKind === 'music'
       }
-      if (isTouchDevice) playerMinimized.value = true
 
       if (localItem?.storagePath) {
         // Catalog item that lives on disk → play the local file directly.
@@ -382,9 +383,7 @@ export function usePlayback() {
           episode,
           episodeInfo: ep,
         })
-        playerMinimized.value = isTouchDevice
       }
-      if (isTouchDevice) playerMinimized.value = true
       // TV episodes resolve through the stream provider — there's no per-episode
       // local catalog match, so no local-file path to try first.
       const resolved = await resolveProviderStream(show.id, {
@@ -464,9 +463,8 @@ export function usePlayback() {
           kind: item.kind ?? 'music',
         })
         const itemKind = String(item.kind ?? 'music').toLowerCase()
-        playerMinimized.value = itemKind === 'music' || isTouchDevice
+        playerMinimized.value = itemKind === 'music'
       }
-      if (isTouchDevice) playerMinimized.value = true
 
       let directPlayback = false
       if (localItem?.storagePath) {

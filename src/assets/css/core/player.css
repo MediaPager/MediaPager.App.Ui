@@ -38,8 +38,6 @@ body.player-modal-open {
   width: 100vw;
   height: 100dvh;
   border-radius: 0;
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .player-backdrop {
@@ -78,7 +76,8 @@ body.player-modal-open {
 
 .player-card:fullscreen .player-content,
 .player-card:-webkit-full-screen .player-content,
-.player-card.player-native-fullscreen .player-content {
+.player-card.player-native-fullscreen .player-content,
+.player-shell--mobile-fullscreen .player-content {
   position: absolute;
   inset: 0;
   display: block;
@@ -88,6 +87,7 @@ body.player-modal-open {
 .player-card:fullscreen .player-stage,
 .player-card:-webkit-full-screen .player-stage,
 .player-card.player-native-fullscreen .player-stage,
+.player-shell--mobile-fullscreen .player-stage,
 .player-popout-shell:fullscreen .player-popout-screen,
 .player-popout-shell:-webkit-full-screen .player-popout-screen {
   position: absolute;
@@ -98,7 +98,8 @@ body.player-modal-open {
 
 .player-card:fullscreen .player-bar,
 .player-card:-webkit-full-screen .player-bar,
-.player-card.player-native-fullscreen .player-bar {
+.player-card.player-native-fullscreen .player-bar,
+.player-shell--mobile-fullscreen .player-bar {
   position: absolute;
   z-index: 20;
   top: 0;
@@ -112,6 +113,7 @@ body.player-modal-open {
 .player-card:fullscreen .player-controls,
 .player-card:-webkit-full-screen .player-controls,
 .player-card.player-native-fullscreen .player-controls,
+.player-shell--mobile-fullscreen .player-controls,
 .player-popout-shell:fullscreen .player-popout-controls,
 .player-popout-shell:-webkit-full-screen .player-popout-controls {
   position: absolute;
@@ -127,6 +129,7 @@ body.player-modal-open {
 .player-card:fullscreen .subtitle-toggle,
 .player-card:-webkit-full-screen .subtitle-toggle,
 .player-card.player-native-fullscreen .subtitle-toggle,
+.player-shell--mobile-fullscreen .subtitle-toggle,
 .player-popout-shell:fullscreen .subtitle-toggle,
 .player-popout-shell:-webkit-full-screen .subtitle-toggle {
   top: 48px;
@@ -135,9 +138,26 @@ body.player-modal-open {
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
+.player-shell--mobile-fullscreen .player-bar {
+  height: calc(40px + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  background: linear-gradient(to bottom, rgba(8, 12, 22, 0.92), transparent);
+  border-bottom: 0;
+}
+
+.player-shell--mobile-fullscreen .player-controls {
+  padding-bottom: calc(6px + env(safe-area-inset-bottom));
+}
+
+.player-shell--mobile-fullscreen .subtitle-toggle {
+  top: calc(48px + env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+}
+
 .player-card.player-fullscreen-controls-hidden:fullscreen .player-bar,
 .player-card.player-fullscreen-controls-hidden:-webkit-full-screen .player-bar,
-.player-card.player-native-fullscreen.player-fullscreen-controls-hidden .player-bar {
+.player-card.player-native-fullscreen.player-fullscreen-controls-hidden .player-bar,
+.player-shell--mobile-fullscreen .player-card.player-fullscreen-controls-hidden .player-bar {
   opacity: 0;
   transform: translateY(-100%);
   pointer-events: none;
@@ -146,6 +166,7 @@ body.player-modal-open {
 .player-card.player-fullscreen-controls-hidden:fullscreen .player-controls,
 .player-card.player-fullscreen-controls-hidden:-webkit-full-screen .player-controls,
 .player-card.player-native-fullscreen.player-fullscreen-controls-hidden .player-controls,
+.player-shell--mobile-fullscreen .player-card.player-fullscreen-controls-hidden .player-controls,
 .player-popout-shell.player-fullscreen-controls-hidden:fullscreen .player-popout-controls,
 .player-popout-shell.player-fullscreen-controls-hidden:-webkit-full-screen .player-popout-controls {
   opacity: 0;
@@ -156,6 +177,7 @@ body.player-modal-open {
 .player-card.player-fullscreen-controls-hidden:fullscreen .subtitle-toggle,
 .player-card.player-fullscreen-controls-hidden:-webkit-full-screen .subtitle-toggle,
 .player-card.player-native-fullscreen.player-fullscreen-controls-hidden .subtitle-toggle,
+.player-shell--mobile-fullscreen .player-card.player-fullscreen-controls-hidden .subtitle-toggle,
 .player-popout-shell.player-fullscreen-controls-hidden:fullscreen .subtitle-toggle,
 .player-popout-shell.player-fullscreen-controls-hidden:-webkit-full-screen .subtitle-toggle {
   opacity: 0;

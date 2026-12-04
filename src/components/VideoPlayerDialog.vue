@@ -141,11 +141,14 @@ function syncFullscreenControls() {
     fullscreenDocument?.webkitFullscreenElement ??
     fullscreenDocument?.webkitCurrentFullScreenElement ??
     null
+  const mobileShell = document.querySelector(
+    '.player-shell--mobile-fullscreen:not(.player-shell--mini) .player-card',
+  )
   const host = active?.matches?.('.player-card, .player-popout-shell')
     ? active
     : nativeWindowFullscreen
       ? document.querySelector('.player-card')
-      : null
+      : mobileShell
   reportHostFullscreen(Boolean(host))
   if (fullscreenHost !== host) {
     fullscreenHost?.classList.remove('player-fullscreen-controls-hidden')
