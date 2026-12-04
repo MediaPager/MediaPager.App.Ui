@@ -524,9 +524,13 @@ export function usePlayback() {
 
   async function initPlayer() {
     await nextTick()
-    const useNativeHls = typeof videoEl.value?.webkitShowPlaybackTargetPicker === 'function'
+    // Keep touch playback in Video.js so WebKit does not take over the player
+    // presentation. Desktop browsers can retain native HLS playback.
+    const useNativeHls = !isTouchDevice &&
+      typeof videoEl.value?.webkitShowPlaybackTargetPicker === 'function'
     player = videojs(videoEl.value, {
       controls: false,
+      nativeControlsForTouch: false,
       fill: true,
       playsinline: true,
       html5: { vhs: { overrideNative: !useNativeHls } },
